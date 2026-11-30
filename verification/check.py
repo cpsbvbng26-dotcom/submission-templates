@@ -153,6 +153,26 @@ def examples(F):
     return bad
 
 
+# A box of consent to giving a submission to a language model, in the form copied into an example.
+# Sophaxis removed such boxes on 2026-11-30; a frozen copy may keep one only under a header note saying so.
+MODEL_CONSENT = re.compile(r"^- \[[ xX]\] (?=.*(?:consent|同意))(?=.*(?:Anthropic|OpenAI|xAI|Claude|language model|言語モデル)).*$", re.M)
+MODEL_NOTE = ("2026-11-30 の注：", "2026-11-30 に外しました", "2026-11-18 の様式のもの", "どの言語モデルにも渡されません")
+
+
+def model_consent(F):
+    bad = []
+    for f in sorted(F):
+        if not re.fullmatch(r"venues/[a-z]+/examples/[a-z0-9.-]+\.md", f):
+            continue
+        b = body(F[f]) or F[f]
+        head = F[f][: len(F[f]) - len(b)]
+        if MODEL_CONSENT.search(b) and not all(n in head for n in MODEL_NOTE):
+            bad.append(f + ": a box of consent to giving the submission to a language model, without the note that it was removed on 2026-11-30")
+        if MODEL_CONSENT.search(head):
+            bad.append(f + ": a box of consent to giving the submission to a language model above the copied part")
+    return bad
+
+
 def against(F, records):
     E = jload(F, "verification/examples.json") or {"dois": {}}
     bad = []
@@ -211,6 +231,7 @@ CHECKS = [
     ("One folder per venue, each with fields, steps and at least one example", layout),
     ("Every template field is marked 場の頁で確かめた, 運営者の記録による (naming the record) or 記憶による, has the fixed disclosure block, asks for an e-mail only as （本人のものを入力）, and uses well-formed placeholders", templates),
     ("Every filled example is listed, is the copy that was made, discloses the language model, and lists every DOI it names with its source", examples),
+    ("A filled example that copies a box of consent to giving a submission to a language model says, above the copy, that the box was removed on 2026-11-30", model_consent),
     ("Every DOI in a filled example resolves at Crossref or DataCite with the title and first author listed (cached; --online fetches again)", registry_cached),
     ("Copies of the canonical files and the licences are byte-identical (sha256)", rules.copies),
     ("No name of the operator's own university in any spelling, other place of creative work, self-title, item of rule 10 or single relative", rules.words_not_written),
@@ -286,27 +307,30 @@ BREAKS = [
     (C[2], "one character changed in a copied example", sub("venues/ssrn/examples/celibacy-follow-up.md", "Affiliation: none.", "Affiliation: none")),
     (C[2], "an example names a DOI that is not listed", add("venues/philarchive/examples/celibacy-follow-up.md", "\nSee also 10.1234/abcd.\n")),
     (C[2], "a deposited example without a DOI", sub("verification/examples.json", '"doi": "10.5281/zenodo.24033372"', '"doi": null')),
-    (C[3], "a listed title that differs from the registry", sub("verification/examples.json", '"title": "Sophaxis: An Independent Overlay Preprint Server"', '"title": "Sophaxis: A Dependent Overlay Preprint Server"')),
-    (C[3], "a listed first author that differs", sub("verification/examples.json", '"title": "The Hausdorff dimension of the survivor set", "first_author": "Kuang"', '"title": "The Hausdorff dimension of the survivor set", "first_author": "Xiao"')),
-    (C[3], "a prefix match turned exact on a longer title", sub("verification/examples.json", '"match": "prefix"', '"match": "exact"')),
-    (C[4], "one character of error-report.yml", sub(".github/ISSUE_TEMPLATE/error-report.yml", "誤りの知らせ", "誤りのお知らせ")),
-    (C[4], "the note on the copies says the cross-repository check compares them", sub("verification/copies.json", "いま正本と写しを突き合わせるのは、このリポジトリの検査（verification/rules.py の copies）だけです。cpsbvbng26-dotcom の横断の検査（verification/check_ecosystem.js）は、まだこのリポジトリを見ていません。", "cpsbvbng26-dotcom の verification/check_ecosystem.js も、正本と写しを突き合わせます。")),
-    (C[5], "the university's name in katakana", add("venues/zenodo/fields.md", "\n" + rules.dec("44K844Oz") + rules.dec("5aSn5a2m") + "\n")),
-    (C[5], "the university's name, romanised", add("venues/zenodo/fields.md", "\n" + rules.dec("emVu") + " " + rules.dec("ZGFpZ2FrdQ==") + "\n")),
-    (C[5], "the university's name in hiragana", add("venues/zenodo/fields.md", "\n" + rules.dec("44Gc44KT") + rules.dec("44Gg44GE44GM44GP") + "\n")),
-    (C[5], "the university's name in katakana, spelt out", add("venues/zenodo/fields.md", "\n" + rules.dec("44K844Oz") + rules.dec("44OA44Kk44Ks44Kv") + "\n")),
-    (C[6], "an e-mail address in a template", sub("venues/ssrn/fields.md", "（本人のものを入力）", "author" + "@" + "example.org")),
-    (C[7], "an action named by its version", sub(".github/workflows/check.yml", "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7", "actions/setup-python@v7")),
-    (C[8], "labels.yml drops a label", sub(".github/workflows/labels.yml", 'gh label create "needs a person"', 'gh label create "person"')),
-    (C[9], "CLAUDE.md loses rule 16", sub("CLAUDE.md", "**Claude は利用者に命令しない。**", "**Claude は利用者に頼む。**")),
-    (C[10], "a sentence not in です/ます", add("README.md", "\n雛形は預け先ごとに置く。\n")),
-    (C[10], "bold", sub("README.md", "預け先ごとに残すリポジトリです。", "**預け先ごとに残すリポジトリです。**")),
-    (C[11], "a count that differs from the files", sub("README.md", "預け先は 5 か所です。", "預け先は 6 か所です。")),
-    (C[11], "a number not in the ledger of numbers", add("README.en.md", "\nIt took 3 days.\n")),
-    (C[12], "README.en.md loses the licences", sub("README.en.md", "(./LICENSE-CODE)", "(./LICENCE-CODE)")),
-    (C[13], "README.en.md drops a venue from the table", sub("README.en.md", "| SSRN | [fields.md](./venues/ssrn/fields.md) | [steps.md](./venues/ssrn/steps.md) | [The follow-up to the celibacy paper](./venues/ssrn/examples/celibacy-follow-up.md) |\n", "")),
-    (C[13], "README.en.md links the wrong example", sub("README.en.md", "(./venues/zenodo/examples/sophaxis-v1.0.0.md)", "(./venues/zenodo/examples/sophaxis-v1.0.1.md)")),
-    (C[13], "an example on disk that README.md does not link", add("venues/figshare/examples/another.md", "x")),
+    (C[3], "the note on the removed box of consent to language models taken out", sub("venues/sophaxis/examples/golden-window-resolution.md", "- 2026-11-30 の注：", "- 注：")),
+    (C[3], "another example copies a box of consent to language models", add("venues/ssrn/examples/celibacy-follow-up.md", "\n- [ ] I consent to the operator giving this submission to Claude.\n")),
+    (C[3], "a box of consent to language models above the copied part", sub("venues/sophaxis/examples/golden-window-resolution.md", "# 埋めた例：", "- [x] 言語モデルに渡すことに同意します。\n\n# 埋めた例：")),
+    (C[4], "a listed title that differs from the registry", sub("verification/examples.json", '"title": "Sophaxis: An Independent Overlay Preprint Server"', '"title": "Sophaxis: A Dependent Overlay Preprint Server"')),
+    (C[4], "a listed first author that differs", sub("verification/examples.json", '"title": "The Hausdorff dimension of the survivor set", "first_author": "Kuang"', '"title": "The Hausdorff dimension of the survivor set", "first_author": "Xiao"')),
+    (C[4], "a prefix match turned exact on a longer title", sub("verification/examples.json", '"match": "prefix"', '"match": "exact"')),
+    (C[5], "one character of error-report.yml", sub(".github/ISSUE_TEMPLATE/error-report.yml", "誤りの知らせ", "誤りのお知らせ")),
+    (C[5], "the note on the copies says the cross-repository check compares them", sub("verification/copies.json", "いま正本と写しを突き合わせるのは、このリポジトリの検査（verification/rules.py の copies）だけです。cpsbvbng26-dotcom の横断の検査（verification/check_ecosystem.js）は、まだこのリポジトリを見ていません。", "cpsbvbng26-dotcom の verification/check_ecosystem.js も、正本と写しを突き合わせます。")),
+    (C[6], "the university's name in katakana", add("venues/zenodo/fields.md", "\n" + rules.dec("44K844Oz") + rules.dec("5aSn5a2m") + "\n")),
+    (C[6], "the university's name, romanised", add("venues/zenodo/fields.md", "\n" + rules.dec("emVu") + " " + rules.dec("ZGFpZ2FrdQ==") + "\n")),
+    (C[6], "the university's name in hiragana", add("venues/zenodo/fields.md", "\n" + rules.dec("44Gc44KT") + rules.dec("44Gg44GE44GM44GP") + "\n")),
+    (C[6], "the university's name in katakana, spelt out", add("venues/zenodo/fields.md", "\n" + rules.dec("44K844Oz") + rules.dec("44OA44Kk44Ks44Kv") + "\n")),
+    (C[7], "an e-mail address in a template", sub("venues/ssrn/fields.md", "（本人のものを入力）", "author" + "@" + "example.org")),
+    (C[8], "an action named by its version", sub(".github/workflows/check.yml", "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7", "actions/setup-python@v7")),
+    (C[9], "labels.yml drops a label", sub(".github/workflows/labels.yml", 'gh label create "needs a person"', 'gh label create "person"')),
+    (C[10], "CLAUDE.md loses rule 16", sub("CLAUDE.md", "**Claude は利用者に命令しない。**", "**Claude は利用者に頼む。**")),
+    (C[11], "a sentence not in です/ます", add("README.md", "\n雛形は預け先ごとに置く。\n")),
+    (C[11], "bold", sub("README.md", "預け先ごとに残すリポジトリです。", "**預け先ごとに残すリポジトリです。**")),
+    (C[12], "a count that differs from the files", sub("README.md", "預け先は 5 か所です。", "預け先は 6 か所です。")),
+    (C[12], "a number not in the ledger of numbers", add("README.en.md", "\nIt took 3 days.\n")),
+    (C[13], "README.en.md loses the licences", sub("README.en.md", "(./LICENSE-CODE)", "(./LICENCE-CODE)")),
+    (C[14], "README.en.md drops a venue from the table", sub("README.en.md", "| SSRN | [fields.md](./venues/ssrn/fields.md) | [steps.md](./venues/ssrn/steps.md) | [The follow-up to the celibacy paper](./venues/ssrn/examples/celibacy-follow-up.md) |\n", "")),
+    (C[14], "README.en.md links the wrong example", sub("README.en.md", "(./venues/zenodo/examples/sophaxis-v1.0.0.md)", "(./venues/zenodo/examples/sophaxis-v1.0.1.md)")),
+    (C[14], "an example on disk that README.md does not link", add("venues/figshare/examples/another.md", "x")),
 ]
 
 if __name__ == "__main__":
